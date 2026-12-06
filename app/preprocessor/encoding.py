@@ -6,7 +6,7 @@ from sqlalchemy import Executable
 from sqlalchemy import column as sa_column
 from sqlalchemy import func, literal
 
-from .result import FitResult
+from .result import FitResult, TransformResult
 
 
 class BaseEncoding(BaseModel):
@@ -26,7 +26,7 @@ class BaseEncoding(BaseModel):
 
         return [FitResult("frequencies", counts.op("/")(total))]
 
-    def transform(self, column: Executable) -> tuple[Executable]:
+    def transform(self, column: Executable) -> list[TransformResult]:
         raise NotImplementedError()
 
 
@@ -35,7 +35,10 @@ class OneHotEncoding(BaseEncoding):
 
     def transform(self, column):
         return [
-            func.toUInt8(func.ifNull(column == literal(category), literal(0)))
+            TransformResult(
+                f".{category}",
+                func.toUInt8(func.ifNull(column == literal(category), literal(0))),
+            )
             for category in self.categories
         ]
 
@@ -51,7 +54,7 @@ class OrdinalEncoding(BaseEncoding):
 
         branches.append(literal(index + 1))
 
-        return [func.toInt32(func.multiIf(*branches))]
+        return [TransformResult("", func.toInt32(func.multiIf(*branches)))]
 
 
 class FrequencyEncoding(BaseEncoding):
@@ -65,7 +68,7 @@ class FrequencyEncoding(BaseEncoding):
 
         branches.append(literal(0.0))
 
-        return [func.toFloat64(func.multiIf(*branches))]
+        return [TransformResult("", func.toFloat64(func.multiIf(*branches)))]
 
 
 Encoding: TypeAlias = Annotated[

@@ -6,7 +6,7 @@ from sqlalchemy import Executable, Function, text
 from .datetime_encoding import DateTimeEncoding
 from .encoding import Encoding
 from .imputer import CategoricalImputer, Imputer
-from .result import FitResult
+from .result import FitResult, TransformResult
 from .scaler import Scaler
 from .transform import Transform
 from .utils import numeric_raw_expr
@@ -25,6 +25,9 @@ class BaseColumn(BaseModel):
     name: str
 
     def fit(self, column: Executable) -> list[FitResult]:
+        raise NotImplementedError()
+
+    def apply(self, column: Executable) -> list[TransformResult]:
         raise NotImplementedError()
 
 
@@ -52,6 +55,18 @@ class NumericalColumn(BaseColumn):
 
         return results
 
+    def apply(self, column):
+        if self.imputer is not None:
+            column = self.imputer.transform(column)
+
+        if self.transform is not None:
+            column = self.transform.transform(column)
+
+        if self.scaler is not None:
+            column = self.scaler.transform(column)
+
+        return [FitResult(self.name, column)]
+
 
 class CategoricalColumn(BaseColumn):
     type: Literal["categorical"] = "categorical"
@@ -76,6 +91,15 @@ class CategoricalColumn(BaseColumn):
 
         return results
 
+    def apply(self, column):
+        if self.imputer is not None:
+            column = self.imputer.transform(column)
+
+        return [
+            FitResult(f"{self.name}{r.label}", r.expression)
+            for r in self.encoding.transform(column)
+        ]
+
 
 class DateTimeColumn(BaseColumn):
     type: Literal["datetime"] = "datetime"
@@ -84,6 +108,12 @@ class DateTimeColumn(BaseColumn):
 
     def fit(self, column) -> list[FitResult]:
         return []
+
+    def apply(self, column):
+        return [
+            FitResult(f"{self.name}{r.label}", r.expression)
+            for r in self.encoding.transform(column)
+        ]
 
 
 Column: TypeAlias = Annotated[
@@ -117,6 +147,19 @@ class Pipeline(BaseModel):
             column = columns[column_name]
 
             _set_nested_attr(column, ".".join(path), value)
+
+    def apply(self) -> list[Function]:
+        results: list[FitResult] = []
+
+        for col in self.columns:
+            column = text(col.name)
+
+            if col.type == "numerical":
+                column = numeric_raw_expr(column)
+
+            results.extend(col.apply(column))
+
+        return [result.expression.label(result.label) for result in results]
 
 
 pipelineAdapter = TypeAdapter(Pipeline)

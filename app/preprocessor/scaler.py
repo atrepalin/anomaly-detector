@@ -19,6 +19,7 @@ class BaseScaler(BaseModel):
 
     def fit(self, column: Executable):
         center, scale = self._fit(column)
+        scale = func.coalesce(func.nullIf(scale, literal(0)), literal(1))
 
         return [
             FitResult("center", center),

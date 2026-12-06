@@ -1,6 +1,8 @@
 from pydantic import BaseModel
 from sqlalchemy import Executable, Function, func, literal
 
+from .result import TransformResult
+
 _tau = literal(2 * 3.141592653589793)
 
 
@@ -36,7 +38,7 @@ class DateTimeEncoding(BaseModel):
     cyclic: list[str]
 
     def transform(self, column: Executable):
-        items = []
+        items: list[TransformResult] = []
 
         components = _components(column)
 
@@ -48,8 +50,13 @@ class DateTimeEncoding(BaseModel):
 
                 angle = _tau * expr / literal(period)
 
-                items.extend([func.sin(angle), func.cos(angle)])
+                items.extend(
+                    [
+                        TransformResult(f".{component}.sin", func.sin(angle)),
+                        TransformResult(f".{component}.cos", func.cos(angle)),
+                    ]
+                )
             else:
-                items.append(expr)
+                items.append(TransformResult(f".{component}", expr))
 
         return items
