@@ -46,15 +46,15 @@ async def _update_fit_history(task_id: str, **values: Any) -> None:
 
 
 async def run_model_training(task_id: str, request: FitRequest) -> dict[str, Any]:
-    await init_database()
-    clickhouse_engine = create_async_engine(CLICKHOUSE_URL, pool_pre_ping=True)
-
-    source = request.source
-    pipeline = request.pipeline
-    artifacts = request.artifacts
-    model = IsolationForest(**request.model.model_dump())
-
     try:
+        await init_database()
+        clickhouse_engine = create_async_engine(CLICKHOUSE_URL, pool_pre_ping=True)
+
+        source = request.source
+        pipeline = request.pipeline
+        artifacts = request.artifacts
+        model = IsolationForest(**request.model.model_dump())
+
         async with clickhouse_engine.connect() as connection:
             tbl = table(source.table, schema=source.database)
 
@@ -141,7 +141,7 @@ async def run_model_training(task_id: str, request: FitRequest) -> dict[str, Any
 
 
 @celery_app.task(bind=True, name="anomaly_detector.fit_model", acks_late=True)
-def fit_model_task(self, request: FitRequest) -> dict[str, Any]:
+def fit_model_task(self, request: FitRequest):
     return asyncio.run(
         run_model_training(
             task_id=str(self.request.id),

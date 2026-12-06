@@ -96,25 +96,25 @@ async def _update_score_history(task_id: str, **values: Any) -> None:
 
 
 async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, Any]:
-    await init_database()
-    clickhouse_engine = create_async_engine(CLICKHOUSE_URL, pool_pre_ping=True)
-
-    source = request.source
-    destination = request.destination
-    artifacts = request.artifacts
-
-    pipeline = pipelineAdapter.validate_python(artifacts.preprocessor.load())
-    model: IsolationForest = artifacts.model.load()
-
-    await _update_score_history(
-        task_id,
-        status=ScoreStatusEnum.SCORING,
-        started_at=datetime.now(timezone.utc),
-    )
-
-    keys = {name: f"__raw__{name}" for name in destination.primary_key}
-
     try:
+        await init_database()
+        clickhouse_engine = create_async_engine(CLICKHOUSE_URL, pool_pre_ping=True)
+
+        source = request.source
+        destination = request.destination
+        artifacts = request.artifacts
+
+        pipeline = pipelineAdapter.validate_python(artifacts.preprocessor.load())
+        model: IsolationForest = artifacts.model.load()
+
+        await _update_score_history(
+            task_id,
+            status=ScoreStatusEnum.SCORING,
+            started_at=datetime.now(timezone.utc),
+        )
+
+        keys = {name: f"__raw__{name}" for name in destination.primary_key}
+
         async with clickhouse_engine.begin() as connection:
             tbl = table(source.table, schema=source.database)
 
@@ -151,7 +151,7 @@ async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, An
                 key_frame = frame.loc[:, key_mask]
 
                 # score
-                scores = model.score_samples(preprocessed)
+                scores = -model.score_samples(preprocessed)
 
                 # insert
                 insert = _build_insert_scored_batch_statement(
@@ -194,7 +194,7 @@ async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, An
 
 
 @celery_app.task(bind=True, name="anomaly_detector.score_model", acks_late=True)
-def score_model_task(self, request: ScoreRequest) -> dict[str, Any]:
+def score_model_task(self, request: ScoreRequest):
     return asyncio.run(
         run_model_scoring(
             task_id=str(self.request.id),

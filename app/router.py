@@ -8,11 +8,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.parser import load_model_definitions, sync_model_registry
 from app.schemas.fit_request import ApiFitRequest, FitAccepted, FitRequest
+from app.schemas.history import FitHistory, ScoreHistory
+from app.schemas.model_column import ApiModelColumn
 from app.schemas.model_response import ModelResponse
 from app.schemas.score_request import ApiScoreRequest, ScoreAccepted, ScoreRequest
 from app.shared.db import engine, init_database, session_factory
 from app.shared.enums import FitStatusEnum, ScoreStatusEnum
-from app.shared.models import ModelFitHistory, ModelRegistry, ModelScoreHistory
+from app.shared.models import (
+    ModelColumn,
+    ModelFitHistory,
+    ModelRegistry,
+    ModelScoreHistory,
+)
 from app.tasks.fit import fit_model_task
 from app.tasks.score import score_model_task
 
@@ -52,6 +59,19 @@ async def get_model(model_name: str):
             )
 
     return model
+
+
+@router.get(
+    "/models/{model_name}/columns", response_model=list[ApiModelColumn], tags=["model"]
+)
+async def list_columns(model_name: str):
+    async with session_factory() as session:
+        result = await session.execute(
+            select(ModelColumn).where(ModelColumn.model_name == model_name)
+        )
+        columns = result.scalars().all()
+
+    return columns
 
 
 async def _check_in_process(model_name: str, session: AsyncSession):
@@ -160,7 +180,7 @@ async def fit_model(request: ApiFitRequest):
     status_code=status.HTTP_202_ACCEPTED,
     tags=["score"],
 )
-async def fit_model(request: ApiScoreRequest):
+async def score_model(request: ApiScoreRequest):
     task_id = str(uuid4())
     model_name = request.name
 
@@ -222,3 +242,61 @@ async def fit_model(request: ApiScoreRequest):
         ) from exc
 
     return ScoreAccepted(task_id=task_id, status=ScoreStatusEnum.PENDING)
+
+
+@router.get(
+    "/fit/{task_id}",
+    response_model=FitHistory,
+    tags=["history"],
+)
+async def get_fit_history(task_id: str):
+    async with session_factory() as session:
+        history = await session.get(ModelFitHistory, task_id)
+        if history is None:
+            raise HTTPException(
+                status_code=404, detail=f"History item '{task_id}' not found"
+            )
+
+    return history
+
+
+@router.get(
+    "/score/{task_id}",
+    response_model=ScoreHistory,
+    tags=["history"],
+)
+async def get_score_history(task_id: str):
+    async with session_factory() as session:
+        history = await session.get(ModelScoreHistory, task_id)
+        if history is None:
+            raise HTTPException(
+                status_code=404, detail=f"History item '{task_id}' not found"
+            )
+
+    return history
+
+
+@router.get(
+    "/fit/{model_name}/history", response_model=list[FitHistory], tags=["history"]
+)
+async def get_columns(model_name: str):
+    async with session_factory() as session:
+        result = await session.execute(
+            select(ModelFitHistory).where(ModelFitHistory.model_name == model_name)
+        )
+        history = result.scalars().all()
+
+    return history
+
+
+@router.get(
+    "/score/{model_name}/history", response_model=list[ScoreHistory], tags=["history"]
+)
+async def get_columns(model_name: str):
+    async with session_factory() as session:
+        result = await session.execute(
+            select(ModelScoreHistory).where(ModelScoreHistory.model_name == model_name)
+        )
+        history = result.scalars().all()
+
+    return history
