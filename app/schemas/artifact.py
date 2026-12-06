@@ -42,3 +42,8 @@ class JoblibArtifact(BaseArtifact):
     def load(self):
         with fsspec.open(self.url, "rb", **self.kwargs) as stream:
             return joblib.load(stream)
+
+
+class Artifacts(BaseModel):
+    preprocessor: JsonArtifact
+    model: JoblibArtifact

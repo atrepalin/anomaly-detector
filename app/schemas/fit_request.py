@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 from app.preprocessor.pipeline import Pipeline
 
-from .artifact import JoblibArtifact, JsonArtifact
+from .artifact import Artifacts
 from .tables import SourceTable
 
 
@@ -16,16 +16,11 @@ class ModelConfig(BaseModel):
     max_samples: int | float | Literal["auto"] = Field(default="auto")
 
 
-class Artifacts(BaseModel):
-    preprocessor: JsonArtifact
-    model: JoblibArtifact
-
-
 class FitRequest(BaseModel):
     name: str
     source: SourceTable
 
-    limit: Optional[int] = Field(default=None)
+    limit: int = Field(gt=1, le=5_000_000, default=500_000)
     offset: Optional[int] = Field(default=None)
     where: Optional[str] = Field(default=None)
     where_params: Optional[dict[str, Any]] = Field(default=None)
