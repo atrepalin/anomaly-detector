@@ -1,12 +1,13 @@
 import asyncio
-from datetime import datetime, timezone
+import json
+from datetime import date, datetime, timezone
 from typing import Any
 
 import pandas as pd
 from celery.utils.log import get_task_logger
 from sklearn.ensemble import IsolationForest
-from sqlalchemy import column, insert, select, table
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import MetaData, Table, column, insert, select, table
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from app.clickhouse.utils import build_select
 from app.preprocessor.pipeline import pipelineAdapter
@@ -31,9 +32,37 @@ def _python_scalar(value: Any) -> Any:
     return value
 
 
-def _build_insert_scored_batch_statement(
+def json_serial(obj):
+    if isinstance(obj, (datetime, date)):
+        return obj.isoformat()
+
+
+async def _target_table(
     target_database: str,
     target_table_name: str,
+    connection: AsyncConnection,
+):
+    """Reflect the target ClickHouse table schema dynamically.
+
+    Column types are loaded from the database to ensure correct SQL compilation,
+    including DateTime64 and other ClickHouse-specific types.
+    """
+    metadata = MetaData()
+
+    target = await connection.run_sync(
+        lambda sync_conn: Table(
+            target_table_name,
+            metadata,
+            schema=target_database,
+            autoload_with=sync_conn,
+        )
+    )
+
+    return target
+
+
+def _build_insert_scored_batch_statement(
+    target: Table,
     primary_key: list[str],
     key_frame: pd.DataFrame,
     scores: Any,
@@ -57,12 +86,6 @@ def _build_insert_scored_batch_statement(
         raise ValueError(
             f"Missing primary-key columns in scoring frame: {sorted(missing)}"
         )
-
-    target = table(
-        target_table_name,
-        *(column(name) for name in [*primary_key, "anomaly_score"]),
-        schema=target_database,
-    )
 
     rows = [
         {
@@ -100,7 +123,7 @@ async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, An
         await init_database()
         clickhouse_engine = create_async_engine(CLICKHOUSE_URL, pool_pre_ping=True)
 
-        source = request.source
+        src = request.source
         destination = request.destination
         artifacts = request.artifacts
 
@@ -116,15 +139,21 @@ async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, An
         keys = {name: f"__raw__{name}" for name in destination.primary_key}
 
         async with clickhouse_engine.begin() as connection:
-            tbl = table(source.table, schema=source.database)
+            source = table(src.table, schema=src.database)
+
+            target = await _target_table(
+                destination.database,
+                destination.table,
+                connection,
+            )
 
             base = (
                 select(
                     *pipeline.apply(),
                     *[column(name).label(alias) for name, alias in keys.items()],
                 )
-                .select_from(tbl)
-                .order_by(*[column(name).asc() for name in source.fit_order_by])
+                .select_from(source)
+                .order_by(*[column(name).asc() for name in src.fit_order_by])
             )
 
             offset = 0
@@ -155,8 +184,7 @@ async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, An
 
                 # insert
                 insert = _build_insert_scored_batch_statement(
-                    destination.database,
-                    destination.table,
+                    target,
                     destination.primary_key,
                     key_frame,
                     scores,
