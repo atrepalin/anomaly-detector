@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 from typing import Any
 
 import pandas as pd
@@ -9,6 +10,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.clickhouse.utils import build_select
 from app.schemas.fit_request import FitRequest
+from app.shared.db import engine, init_database, session_factory
+from app.shared.models import FitStatusEnum, ModelFitHistory, ModelRegistry
 from config import CLICKHOUSE_URL
 
 from .celery_app import celery_app
@@ -16,7 +19,34 @@ from .celery_app import celery_app
 logger = get_task_logger(__name__)
 
 
+async def _update_registry(model_name: str, **values: Any) -> None:
+    async with session_factory() as session:
+        registry = await session.get(ModelRegistry, model_name)
+
+        if registry is None:
+            raise RuntimeError(f"Model '{model_name}' was not found in the registry")
+
+        for key, value in values.items():
+            setattr(registry, key, value)
+
+        await session.commit()
+
+
+async def _update_fit_history(task_id: str, **values: Any) -> None:
+    async with session_factory() as session:
+        history = await session.get(ModelFitHistory, task_id)
+
+        if history is None:
+            raise RuntimeError(f"Fit history record '{task_id}' was not found")
+
+        for key, value in values.items():
+            setattr(history, key, value)
+
+        await session.commit()
+
+
 async def run_model_training(task_id: str, request: FitRequest) -> dict[str, Any]:
+    await init_database()
     clickhouse_engine = create_async_engine(CLICKHOUSE_URL, pool_pre_ping=True)
 
     source = request.source
@@ -29,6 +59,12 @@ async def run_model_training(task_id: str, request: FitRequest) -> dict[str, Any
             tbl = table(source.table, schema=source.database)
 
             # fit preprocessor
+            await _update_fit_history(
+                task_id,
+                status=FitStatusEnum.PREPROCESSING,
+                started_at=datetime.now(timezone.utc),
+            )
+
             subquery = build_select(
                 select(text("*"))
                 .select_from(tbl)
@@ -60,16 +96,48 @@ async def run_model_training(task_id: str, request: FitRequest) -> dict[str, Any
             )
 
             # fit model
+            await _update_fit_history(
+                task_id,
+                status=FitStatusEnum.TRAINING,
+                sample_count=len(frame),
+            )
             model.fit(frame)
 
             # save
+            await _update_fit_history(
+                task_id,
+                status=FitStatusEnum.SAVING,
+            )
             artifacts.preprocessor.save(pipeline.model_dump())
             artifacts.model.save(model)
-    except:
+
+            # done
+            now = datetime.now(timezone.utc)
+            await _update_fit_history(
+                task_id,
+                status=FitStatusEnum.SUCCESS,
+                completed_at=now,
+                error=None,
+            )
+            await _update_registry(
+                request.name,
+                fitted=True,
+                last_fit_task_id=task_id,
+                last_fitted_at=now,
+            )
+    except Exception as exc:
+        await _update_fit_history(
+            task_id,
+            status="FAILURE",
+            error=f"{type(exc).__name__}: {exc}"[:8000],
+            completed_at=datetime.now(timezone.utc),
+        )
+
         logger.exception("Model fit failed for '%s' (%s)", request.name, task_id)
         raise
     finally:
         await clickhouse_engine.dispose()
+        await engine.dispose()
 
 
 @celery_app.task(bind=True, name="anomaly_detector.fit_model", acks_late=True)
