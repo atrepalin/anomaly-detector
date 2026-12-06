@@ -95,3 +95,17 @@ def topK(k: int):
         return TopK(k, expression)
 
     return apply
+
+
+class Histogram(ParameterizedAggregate):
+    def __init__(self, bins: int, expression: Any):
+        # Same as QuantilesTDigest.
+        self.type = NullType()
+        super().__init__("histogram", bins, expression)
+
+
+def histogram(bins: int):
+    def apply(expression: Any) -> TopK:
+        return Histogram(bins, expression)
+
+    return apply

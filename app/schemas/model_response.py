@@ -4,9 +4,10 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict
 
 from app.preprocessor.pipeline import Pipeline
+
 from .artifact import Artifacts
 from .fit_request import ModelConfig
-from .tables import SourceTable, DestinationTable
+from .tables import DestinationTable, SourceTable
 
 
 class ModelResponse(BaseModel):

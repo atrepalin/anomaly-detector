@@ -4,8 +4,8 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from app.preprocessor.pipeline import Pipeline
 
-from .fit_request import ModelConfig
 from .artifact import Artifacts
+from .fit_request import ModelConfig
 from .tables import DestinationTable, SourceTable
 
 
