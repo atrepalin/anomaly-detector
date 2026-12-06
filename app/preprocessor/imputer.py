@@ -34,6 +34,7 @@ class MedianImputer(BaseImputer):
 
 class MostFrequentImputer(BaseImputer):
     type: Literal["most_frequent"] = "most_frequent"
+    fill_value: Optional[Number | str] = Field(default=0)
 
     def fit(self, column):
         return func.arrayElement(topK(1)(column), 1)
@@ -41,14 +42,14 @@ class MostFrequentImputer(BaseImputer):
 
 class ConstantImputer(BaseImputer):
     type: Literal["constant"] = "constant"
-    fill_value: Number
+    fill_value: Number | str
 
     def fit(self, column):
         return literal(self.fill_value)
 
 
 Imputer: TypeAlias = Annotated[
-    Union[MeanImputer, MedianImputer, MostFrequentImputer],
+    Union[MeanImputer, MedianImputer, MostFrequentImputer, ConstantImputer],
     Field(discriminator="type"),
 ]
 
