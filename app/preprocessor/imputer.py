@@ -53,4 +53,10 @@ Imputer: TypeAlias = Annotated[
     Field(discriminator="type"),
 ]
 
+CategoricalImputer: TypeAlias = Annotated[
+    Union[MostFrequentImputer, ConstantImputer],
+    Field(discriminator="type"),
+]
+
 imputerAdapter = TypeAdapter(Imputer | list[Imputer])
+categoricalimputerAdapter = TypeAdapter(Imputer | list[Imputer])
