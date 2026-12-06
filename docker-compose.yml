@@ -1,0 +1,31 @@
+
+services:
+  server:
+    image: anomaly_detector
+    build: .
+    command: ["./server.sh"]
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "./server_health.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    volumes:
+      - ./models:/app/models:Z
+
+  worker:
+    image: anomaly_detector
+    build: .
+    command: ["./worker.sh"]
+    healthcheck:
+      test: ["CMD", "./worker_health.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    volumes:
+      - ./models:/app/models:Z

@@ -1,0 +1,11 @@
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
+.github
+.git
+models
+venv
+.venv
+.env
+Makefile
+hist.py
