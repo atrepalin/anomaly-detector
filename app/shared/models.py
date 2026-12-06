@@ -1,5 +1,4 @@
 from datetime import datetime
-from enum import Enum
 from typing import Any, Generic, TypeVar
 
 from pydantic import TypeAdapter
@@ -21,6 +20,8 @@ from app.preprocessor.pipeline import Column, Pipeline
 from app.schemas.artifact import Artifacts
 from app.schemas.fit_request import ModelConfig
 from app.schemas.tables import DestinationTable, SourceTable
+
+from .enums import ColumnTypeEnum, FitStatusEnum, ScoreStatusEnum
 
 T = TypeVar("T")
 
@@ -84,12 +85,6 @@ class ModelRegistry(Base):
     )
 
 
-class ColumnType(Enum):
-    NUMERICAL = "numerical"
-    CATEGORICAL = "categorical"
-    DATETIME = "datetime"
-
-
 class ModelColumn(Base):
     __tablename__ = "model_columns"
 
@@ -99,24 +94,15 @@ class ModelColumn(Base):
         primary_key=True,
     )
     column_name: Mapped[str] = mapped_column(String(256), primary_key=True)
-    column_type: Mapped[ColumnType] = mapped_column(
+    column_type: Mapped[ColumnTypeEnum] = mapped_column(
         ENUM(
-            ColumnType,
+            ColumnTypeEnum,
             name="column_type_enum",
             values_callable=lambda obj: [e.value for e in obj],
         ),
         nullable=False,
     )
     definition: Mapped[Column] = mapped_column(PydanticJSONB(Column), nullable=False)
-
-
-class FitStatusEnum(Enum):
-    PENDING = "pending"
-    PREPROCESSING = "preprocessing"
-    TRAINING = "training"
-    SAVING = "saving"
-    SUCCESS = "success"
-    FAILURE = "failure"
 
 
 class ModelFitHistory(Base):
@@ -159,14 +145,6 @@ class ModelFitHistory(Base):
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-
-
-class ScoreStatusEnum(Enum):
-    PENDING = "pending"
-    PREPROCESSING = "preprocessing"
-    SCORING = "scoring"
-    SUCCESS = "success"
-    FAILURE = "failure"
 
 
 class ModelScoreHistory(Base):

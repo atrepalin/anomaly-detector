@@ -3,6 +3,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 from app.preprocessor.pipeline import Pipeline
+from app.shared.enums import FitStatusEnum
 
 from .artifact import Artifacts
 from .tables import SourceTable
@@ -29,3 +30,17 @@ class FitRequest(BaseModel):
 
     artifacts: Artifacts
     model: ModelConfig
+
+
+class ApiFitRequest(BaseModel):
+    name: str
+
+    limit: int = Field(gt=1, le=5_000_000, default=500_000)
+    offset: Optional[int] = Field(default=None)
+    where: Optional[str] = Field(default=None)
+    where_params: Optional[dict[str, Any]] = Field(default=None)
+
+
+class FitAccepted(BaseModel):
+    task_id: str
+    status: FitStatusEnum = FitStatusEnum.PENDING

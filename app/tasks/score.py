@@ -1,15 +1,18 @@
 import asyncio
+from datetime import datetime, timezone
 from typing import Any
 
 import pandas as pd
 from celery.utils.log import get_task_logger
 from sklearn.ensemble import IsolationForest
-from sqlalchemy import column, insert, select, table, text
+from sqlalchemy import column, insert, select, table
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.clickhouse.utils import build_select
 from app.preprocessor.pipeline import pipelineAdapter
 from app.schemas.score_request import ScoreRequest
+from app.shared.db import engine, init_database, session_factory
+from app.shared.models import ModelScoreHistory, ScoreStatusEnum
 from config import CLICKHOUSE_URL
 
 from .celery_app import celery_app
@@ -79,7 +82,21 @@ def _build_insert_scored_batch_statement(
     return insert(target).values(rows)
 
 
+async def _update_score_history(task_id: str, **values: Any) -> None:
+    async with session_factory() as session:
+        history = await session.get(ModelScoreHistory, task_id)
+
+        if history is None:
+            raise RuntimeError(f"Fit history record '{task_id}' was not found")
+
+        for key, value in values.items():
+            setattr(history, key, value)
+
+        await session.commit()
+
+
 async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, Any]:
+    await init_database()
     clickhouse_engine = create_async_engine(CLICKHOUSE_URL, pool_pre_ping=True)
 
     source = request.source
@@ -88,6 +105,12 @@ async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, An
 
     pipeline = pipelineAdapter.validate_python(artifacts.preprocessor.load())
     model: IsolationForest = artifacts.model.load()
+
+    await _update_score_history(
+        task_id,
+        status=ScoreStatusEnum.SCORING,
+        started_at=datetime.now(timezone.utc),
+    )
 
     keys = {name: f"__raw__{name}" for name in destination.primary_key}
 
@@ -105,6 +128,7 @@ async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, An
             )
 
             offset = 0
+            processed_rows = 0
             batch_size = request.batch_size
 
             while True:
@@ -140,16 +164,33 @@ async def run_model_scoring(task_id: str, request: ScoreRequest) -> dict[str, An
 
                 await connection.execute(insert)
 
+                processed_rows += len(frame)
                 offset += len(frame)
+
+                await _update_score_history(task_id, processed_rows=processed_rows)
+
                 if len(frame) < batch_size:
                     break
 
-                print(offset)
-    except:
+        await _update_score_history(
+            task_id,
+            status=ScoreStatusEnum.SUCCESS,
+            error=None,
+            completed_at=datetime.now(timezone.utc),
+        )
+    except Exception as exc:
+        await _update_score_history(
+            task_id,
+            status=ScoreStatusEnum.FAILURE,
+            error=f"{type(exc).__name__}: {exc}"[:8000],
+            completed_at=datetime.now(timezone.utc),
+        )
+
         logger.exception("Model score failed for '%s' (%s)", request.name, task_id)
         raise
     finally:
         await clickhouse_engine.dispose()
+        await engine.dispose()
 
 
 @celery_app.task(bind=True, name="anomaly_detector.score_model", acks_late=True)

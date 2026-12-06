@@ -116,8 +116,8 @@ async def run_model_training(task_id: str, request: FitRequest) -> dict[str, Any
             await _update_fit_history(
                 task_id,
                 status=FitStatusEnum.SUCCESS,
-                completed_at=now,
                 error=None,
+                completed_at=now,
             )
             await _update_registry(
                 request.name,
@@ -128,7 +128,7 @@ async def run_model_training(task_id: str, request: FitRequest) -> dict[str, Any
     except Exception as exc:
         await _update_fit_history(
             task_id,
-            status="FAILURE",
+            status=FitStatusEnum.FAILURE,
             error=f"{type(exc).__name__}: {exc}"[:8000],
             completed_at=datetime.now(timezone.utc),
         )
