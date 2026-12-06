@@ -5,6 +5,8 @@ from sqlalchemy import Executable, func, literal
 
 from app.clickhouse.functions import quantilesTDigest
 
+from .result import FitResult
+
 Number: TypeAlias = int | float
 
 
@@ -12,8 +14,16 @@ class BaseScaler(BaseModel):
     center: Optional[Number] = Field(default=0)
     scale: Optional[Number] = Field(default=1)
 
-    def fit(self, column: Executable) -> tuple[Executable, Executable]:
+    def _fit(self, column: Executable) -> tuple[Executable, Executable]:
         raise NotImplementedError()
+
+    def fit(self, column: Executable):
+        center, scale = self._fit(column)
+
+        return [
+            FitResult("center", center),
+            FitResult("scale", scale),
+        ]
 
     def transform(self, column: Executable):
         return (column - literal(self.center)) / literal(self.scale)
@@ -22,14 +32,14 @@ class BaseScaler(BaseModel):
 class StandardScaler(BaseScaler):
     type: Literal["standard"] = "standard"
 
-    def fit(self, column):
+    def _fit(self, column):
         return func.avg(column), func.stddevPop(column)
 
 
 class MinMaxScaler(BaseScaler):
     type: Literal["minmax"] = "minmax"
 
-    def fit(self, column):
+    def _fit(self, column):
         minimum = func.min(column)
         maximum = func.max(column)
 
@@ -39,7 +49,7 @@ class MinMaxScaler(BaseScaler):
 class RobustScaler(BaseScaler):
     type: Literal["robust"] = "robust"
 
-    def fit(self, column):
+    def _fit(self, column):
         quantiles = quantilesTDigest(0.25, 0.5, 0.75)(column)
 
         q25 = func.arrayElement(quantiles, 1)
@@ -52,7 +62,7 @@ class RobustScaler(BaseScaler):
 class MaxAbsScaler(BaseScaler):
     type: Literal["maxabs"] = "maxabs"
 
-    def fit(self, column):
+    def _fit(self, column):
         minimum = func.min(column)
         maximum = func.max(column)
 

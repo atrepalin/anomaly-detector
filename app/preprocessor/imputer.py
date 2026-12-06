@@ -5,14 +5,19 @@ from sqlalchemy import Executable, func, literal
 
 from app.clickhouse.functions import quantileTDigest, topK
 
+from .result import FitResult
+
 Number: TypeAlias = int | float
 
 
 class BaseImputer(BaseModel):
     fill_value: Optional[Number] = Field(default=0)
 
-    def fit(self, column: Executable) -> Executable:
+    def _fit(self, column: Executable) -> Executable:
         raise NotImplementedError()
+
+    def fit(self, column: Executable):
+        return [FitResult("fill_value", self._fit(column))]
 
     def transform(self, column: Executable):
         return func.ifNull(column, literal(self.fill_value))
@@ -21,14 +26,14 @@ class BaseImputer(BaseModel):
 class MeanImputer(BaseImputer):
     type: Literal["mean"] = "mean"
 
-    def fit(self, column):
+    def _fit(self, column):
         return func.avg(column)
 
 
 class MedianImputer(BaseImputer):
     type: Literal["median"] = "median"
 
-    def fit(self, column):
+    def _fit(self, column):
         return quantileTDigest(0.5)(column)
 
 
@@ -36,7 +41,7 @@ class MostFrequentImputer(BaseImputer):
     type: Literal["most_frequent"] = "most_frequent"
     fill_value: Optional[Number | str] = Field(default=0)
 
-    def fit(self, column):
+    def _fit(self, column):
         return func.arrayElement(topK(1)(column), 1)
 
 
@@ -44,7 +49,7 @@ class ConstantImputer(BaseImputer):
     type: Literal["constant"] = "constant"
     fill_value: Number | str
 
-    def fit(self, column):
+    def _fit(self, column):
         return literal(self.fill_value)
 
 

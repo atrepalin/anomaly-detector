@@ -6,6 +6,8 @@ from sqlalchemy import Executable
 from sqlalchemy import column as sa_column
 from sqlalchemy import func, literal
 
+from .result import FitResult
+
 
 class BaseEncoding(BaseModel):
     categories: list[str]
@@ -22,7 +24,7 @@ class BaseEncoding(BaseModel):
         total = func.count()
         counts = func.sumForEach(row_counts)
 
-        return counts.op("/")(total)
+        return [FitResult("frequencies", counts.op("/")(total))]
 
     def transform(self, column: Executable) -> tuple[Executable]:
         raise NotImplementedError()
